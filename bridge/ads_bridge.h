@@ -50,6 +50,10 @@ enum {
     ADS_SHORTCUT_DISABLED = 2,
 };
 
+// Acquires the per-user agent lock. Returns 1 when this process may run the
+// agent, 0 when another instance already holds it.
+int32_t ads_acquire_single_instance(void);
+
 // Enables the Mission Control shortcuts the switcher relies on:
 // Switch to Desktop 1–9 (Ctrl+1…9) and Move left/right a space (Ctrl+←/→).
 // Updates the user preferences for persistence and enables them in the

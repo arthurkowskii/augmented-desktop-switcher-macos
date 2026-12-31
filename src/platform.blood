@@ -10,6 +10,7 @@ extern service Platform {
     fn ads_open_accessibility_settings() -> i32 = "ads_open_accessibility_settings"
     fn ads_open_keyboard_settings() -> i32 = "ads_open_keyboard_settings"
     fn ads_symbols_state() -> i32 = "ads_symbols_state"
+    fn ads_acquire_single_instance() -> i32 = "ads_acquire_single_instance"
     fn ads_ui_init() -> i32 = "ads_ui_init"
     fn ads_should_quit() -> i32 = "ads_should_quit"
     fn ads_tap_ensure() -> i32 = "ads_tap_ensure"

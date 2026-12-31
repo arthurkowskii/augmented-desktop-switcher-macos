@@ -8,8 +8,10 @@
 #import <Foundation/Foundation.h>
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <math.h>
 #include <pthread.h>
+#include <sys/file.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -149,7 +151,36 @@ static int ads_ax_full_trust(void) {
 // 2 = full control of all apps.
 int32_t ads_ax_scope(void) {
     if (ads_ax_full_trust()) return 2;
+    // Posting input events requires the full override; if macOS lets us post
+    // and AXIsProcessTrusted is true, full control is effective.
+    if (AXIsProcessTrusted() && CGPreflightPostEventAccess()) return 2;
     return AXIsProcessTrusted() ? 1 : 0;
+}
+
+static int32_t g_instance_lock_fd = -1;
+
+// Only one agent may run at a time. Prevents duplicate status items, duplicate
+// hotkey taps and repeated permission dialogs when the app is opened again
+// while the login agent is already running.
+int32_t ads_acquire_single_instance(void) {
+    if (g_instance_lock_fd >= 0) return 1;
+    @autoreleasepool {
+        NSArray<NSString *> *paths = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
+        if (paths.count == 0) return 1;
+        NSString *directory = [paths.firstObject stringByAppendingPathComponent:@"AugmentedDesktopSwitcher"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *lockPath = [directory stringByAppendingPathComponent:@"daemon.lock"];
+        int fd = open(lockPath.fileSystemRepresentation, O_CREAT | O_RDWR, 0600);
+        if (fd < 0) return 1;
+        if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+            close(fd);
+            return 0;
+        }
+        ftruncate(fd, 0);
+        dprintf(fd, "%d\n", getpid());
+        g_instance_lock_fd = fd;
+    }
+    return 1;
 }
 
 int32_t ads_post_access(void) {
@@ -177,8 +208,15 @@ int32_t ads_open_accessibility_settings(void) {
 // Registers the app in "Recently Requested" (macOS 27.3 no longer shows a
 // system prompt for this), explains the exact flow, and opens the pane.
 int32_t ads_ax_request_access(void) {
+    // Give TCC a moment to propagate a grant that was just made (for example
+    // while the app is being launched from System Settings), and never show
+    // the guide if full access is already effective.
+    for (int i = 0; i < 8; i++) {
+        if (ads_ax_scope() == 2) return 2;
+        usleep(150000);
+    }
     int32_t scope = ads_ax_scope();
-    if (scope == 2) return scope;
+    if (scope == 2) return 2;
 
     if (!ads_os_at_least(27, 3)) {
         CFStringRef key = kAXTrustedCheckOptionPrompt;
@@ -218,6 +256,9 @@ int32_t ads_ax_request_access(void) {
                @"3. Coche les 5 avertissements, autorise, puis saisis ton mot de passe.\n\n"
                @"Les raccourcis Mission Control sont déjà configurés automatiquement.";
     }
+    // Re-check once more right before showing anything: the grant may have
+    // arrived while the request above was being registered.
+    if (ads_ax_scope() == 2) return 2;
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = @"Autoriser Augmented Desktop Switcher";
     alert.informativeText = body;

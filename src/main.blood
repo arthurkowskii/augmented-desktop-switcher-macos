@@ -356,6 +356,11 @@ fn run_list() -> u8 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } 
 }
 
 fn run_daemon() -> u8 needs { Platform, std.sys.Stdio } {
+    // Opening the app again while the login agent already runs must not
+    // create a second status item, event tap or permission dialog.
+    if Platform.ads_acquire_single_instance() != 1 {
+        return 0
+    }
     if Platform.ads_ui_init() != 1 {
         warn("Impossible de démarrer la barre des menus.")
         return 1

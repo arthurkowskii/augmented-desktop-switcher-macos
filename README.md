@@ -39,6 +39,8 @@ Depuis macOS 27.3, l’ancienne case Accessibility est réservée aux technologi
 
 macOS interdit à une app de s’accorder elle-même cette autorisation : la validation du système et le mot de passe sont un passage obligé. Le reste est automatique.
 
+Une seule instance de l’app peut tourner à la fois : rouvrir l’app pendant que l’agent de connexion tourne ne crée ni second agent, ni seconde icône, ni nouvelle demande d’autorisation. Le guide vérifie aussi l’autorisation réelle (contrôle des apps + envoi d’événements clavier) avant de s’afficher.
+
 ### macOS 15 à 27.2
 
 L’app demande l’accès et ouvre **Confidentialité et sécurité → Accessibilité** ; il suffit d’activer le commutateur de l’app.
