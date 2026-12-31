@@ -54,12 +54,18 @@ pub fn map_event(packed: u64) -> Action {
     let mods = (packed >> 16) & 0xFFFF
     let option_only = mods == MOD_OPTION
     let option_shift = mods == (MOD_OPTION | MOD_SHIFT)
+    let option_control = mods == (MOD_OPTION | MOD_CONTROL)
+    // On AZERTY, Option+digit is physically Option+Shift+key, so both
+    // modifiers switch desktops. Moving a window uses Option+Control.
     if option_only || option_shift {
         let desktop = desktop_for_key(keycode)
         if desktop > 0 {
-            if option_only {
-                return Action.Switch(desktop)
-            }
+            return Action.Switch(desktop)
+        }
+    }
+    if option_control {
+        let desktop = desktop_for_key(keycode)
+        if desktop > 0 {
             return Action.MoveToDesktop(desktop)
         }
     }
@@ -102,14 +108,19 @@ pub fn moved_position(x: f64, y: f64, dx: i32, dy: i32) -> (f64, f64) {
 test "maps number-row keys to desktops" {
     assert map_event(18 | (MOD_OPTION << 16)) == Action.Switch(1)
     assert map_event(25 | (MOD_OPTION << 16)) == Action.Switch(9)
-    assert map_event(18 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.MoveToDesktop(1)
-    assert map_event(92 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.MoveToDesktop(9)
+    // Option+Shift is what AZERTY produces for literal Option+digit.
+    assert map_event(18 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.Switch(1)
+    assert map_event(25 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.Switch(9)
+    assert map_event(18 | ((MOD_OPTION | MOD_CONTROL) << 16)) == Action.MoveToDesktop(1)
+    assert map_event(25 | ((MOD_OPTION | MOD_CONTROL) << 16)) == Action.MoveToDesktop(9)
 }
 
 test "maps keypad keys to desktops" {
     assert map_event(83 | (MOD_OPTION << 16)) == Action.Switch(1)
     assert map_event(92 | (MOD_OPTION << 16)) == Action.Switch(9)
-    assert map_event(87 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.MoveToDesktop(5)
+    assert map_event(87 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.Switch(5)
+    assert map_event(92 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.Switch(9)
+    assert map_event(87 | ((MOD_OPTION | MOD_CONTROL) << 16)) == Action.MoveToDesktop(5)
 }
 
 test "maps resize and move shortcuts" {
@@ -127,6 +138,7 @@ test "ignores unknown combinations" {
     assert map_event(0) == Action.None
     assert map_event(32 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.None
     assert map_event(18 | ((MOD_OPTION | MOD_COMMAND) << 16)) == Action.None
+    assert map_event(18 | ((MOD_OPTION | MOD_CONTROL | MOD_SHIFT) << 16)) == Action.None
     assert map_event(0 | (MOD_OPTION << 16)) == Action.None
 }
 

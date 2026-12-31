@@ -970,7 +970,7 @@ static CGEventRef ads_tap_callback(CGEventTapProxy proxy, CGEventType type, CGEv
         if (raw_flags & kCGEventFlagMaskCommand) mods |= ADS_MOD_COMMAND;
 
         int match = 0;
-        if (ads_key_is_desktop(keycode) && (mods == ADS_MOD_OPTION || mods == (ADS_MOD_OPTION | ADS_MOD_SHIFT))) match = 1;
+        if (ads_key_is_desktop(keycode) && (mods == ADS_MOD_OPTION || mods == (ADS_MOD_OPTION | ADS_MOD_SHIFT) || mods == (ADS_MOD_OPTION | ADS_MOD_CONTROL))) match = 1;
         if (ads_key_is_resize(keycode) && mods == ADS_MOD_OPTION) match = 1;
         if (ads_key_is_arrow(keycode) && mods == (ADS_MOD_OPTION | ADS_MOD_SHIFT)) match = 1;
         if (!match) return event;
@@ -1075,8 +1075,8 @@ static volatile int32_t g_should_quit = 0;
     [self.menu addItem:[NSMenuItem separatorItem]];
 
     NSArray<NSString *> *hints = @[
-        @"⌥ + rangée 1–9 : changer de bureau",
-        @"⌥⇧ + même touche : déplacer la fenêtre",
+        @"⌥ (ou ⌥⇧) + rangée 1–9 : changer de bureau",
+        @"⌥⌃ + rangée 1–9 : déplacer la fenêtre",
         @"⌥U ⌥I ⌥O ⌥P : redimensionner de 96 px",
         @"⌥⇧ + flèches : déplacer de 96 px",
     ];

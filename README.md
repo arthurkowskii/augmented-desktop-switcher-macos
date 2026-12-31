@@ -6,12 +6,12 @@
 
 ## Raccourcis
 
-Les touches de la rangée du haut sont des **positions physiques** : sur un clavier AZERTY (Apple French), ce sont `& é " ' ( - è _ ç` ; sur un clavier QWERTY, `1 2 3 4 5 6 7 8 9`.
+Les touches de la rangée du haut sont des **positions physiques** : sur un clavier AZERTY (Apple French), ce sont `& é " ' ( - è _ ç` ; sur un clavier QWERTY, `1 2 3 4 5 6 7 8 9`. Sur AZERTY, `⌥` + `&` et `⌥` + `1` (`⌥⇧&`) changent donc tous deux de bureau ; pour déplacer une fenêtre vers un bureau, utilise `⌥⌃` + la même touche (le déplacement inter-bureaux reste expérimental, voir plus bas).
 
 | Raccourci | Action |
 | --- | --- |
-| `⌥` + rangée 1–9 ou pavé numérique 1–9 | Changer de bureau |
-| `⌥⇧` + rangée 1–9 ou pavé numérique 1–9 | Déplacer la fenêtre active vers ce bureau et suivre |
+| `⌥` ou `⌥⇧` + rangée 1–9 ou pavé numérique 1–9 | Changer de bureau |
+| `⌥⌃` + rangée 1–9 ou pavé numérique 1–9 | Déplacer la fenêtre active vers ce bureau et suivre |
 | `⌥U` | Largeur −96 px |
 | `⌥I` | Hauteur −96 px |
 | `⌥O` | Hauteur +96 px |
