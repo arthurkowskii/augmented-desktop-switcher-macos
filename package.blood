@@ -1,0 +1,14 @@
+Package {
+    name: "augmented_desktop_switcher"
+    version: "0.1.0"
+    entry: "ads.main"
+    toolchain: "0.0.28"
+    ffi: Ffi {
+        symbols: ["ads_*"]
+        macos: Link {
+            c_sources: ["bridge/ads_bridge.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["AppKit", "ApplicationServices", "CoreGraphics", "Foundation"]
+        }
+    }
+}

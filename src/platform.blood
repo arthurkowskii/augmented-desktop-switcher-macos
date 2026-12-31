@@ -1,0 +1,28 @@
+namespace ads;
+
+// C ABI implemented by bridge/ads_bridge.m.
+extern service Platform {
+    fn ads_ax_scope() -> i32 = "ads_ax_scope"
+    fn ads_ax_request_access() -> i32 = "ads_ax_request_access"
+    fn ads_post_access() -> i32 = "ads_post_access"
+    fn ads_os_major() -> i32 = "ads_os_major"
+    fn ads_os_minor() -> i32 = "ads_os_minor"
+    fn ads_open_accessibility_settings() -> i32 = "ads_open_accessibility_settings"
+    fn ads_open_keyboard_settings() -> i32 = "ads_open_keyboard_settings"
+    fn ads_symbols_state() -> i32 = "ads_symbols_state"
+    fn ads_ui_init() -> i32 = "ads_ui_init"
+    fn ads_should_quit() -> i32 = "ads_should_quit"
+    fn ads_tap_ensure() -> i32 = "ads_tap_ensure"
+    fn ads_poll_event(timeout_ms: i32) -> u64 = "ads_poll_event"
+    fn ads_display_count() -> i32 = "ads_display_count"
+    fn ads_desktop_count() -> i32 = "ads_desktop_count"
+    fn ads_current_desktop() -> i32 = "ads_current_desktop"
+    fn ads_desktop_shortcut_state(number: i32) -> i32 = "ads_desktop_shortcut_state"
+    fn ads_arrows_state() -> i32 = "ads_arrows_state"
+    fn ads_configure_shortcuts() -> i32 = "ads_configure_shortcuts"
+    fn ads_switch_to_desktop(number: i32, timeout_ms: i32) -> i32 = "ads_switch_to_desktop"
+    fn ads_move_window_to_desktop(number: i32, timeout_ms: i32) -> i32 = "ads_move_window_to_desktop"
+    fn ads_window_info(mut x: f64, mut y: f64, mut w: f64, mut h: f64, mut flags: u64) -> i32 = "ads_window_info"
+    fn ads_window_move(x: f64, y: f64) -> i32 = "ads_window_move"
+    fn ads_window_resize(w: f64, h: f64) -> i32 = "ads_window_resize"
+}

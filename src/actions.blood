@@ -1,0 +1,146 @@
+namespace ads;
+
+pub const STEP: f64 = 96.0
+
+pub const MOD_SHIFT: u64 = 1
+pub const MOD_OPTION: u64 = 2
+pub const MOD_CONTROL: u64 = 4
+pub const MOD_COMMAND: u64 = 8
+
+pub const WIN_FULLSCREEN: u64 = 1
+pub const WIN_CAN_MOVE: u64 = 2
+pub const WIN_CAN_RESIZE: u64 = 4
+
+@derive(Copy, Eq)
+pub enum Action {
+    None
+    Switch(i32)
+    MoveToDesktop(i32)
+    Resize(i32, i32)
+    Move(i32, i32)
+}
+
+// macOS virtual keycodes are physical positions, so these work for the
+// French AZERTY number row (& é " ' ( - è _ ç) as well as QWERTY 1–9.
+fn desktop_for_key(keycode: u64) -> i32 {
+    match keycode {
+        18 => 1
+        19 => 2
+        20 => 3
+        21 => 4
+        23 => 5
+        22 => 6
+        26 => 7
+        28 => 8
+        25 => 9
+        83 => 1
+        84 => 2
+        85 => 3
+        86 => 4
+        87 => 5
+        88 => 6
+        89 => 7
+        91 => 8
+        92 => 9
+        _ => 0
+    }
+}
+
+pub fn map_event(packed: u64) -> Action {
+    if packed == 0 {
+        return Action.None
+    }
+    let keycode = packed & 0xFFFF
+    let mods = (packed >> 16) & 0xFFFF
+    let option_only = mods == MOD_OPTION
+    let option_shift = mods == (MOD_OPTION | MOD_SHIFT)
+    if option_only || option_shift {
+        let desktop = desktop_for_key(keycode)
+        if desktop > 0 {
+            if option_only {
+                return Action.Switch(desktop)
+            }
+            return Action.MoveToDesktop(desktop)
+        }
+    }
+    if option_only {
+        if keycode == 32 {
+            return Action.Resize(-96, 0) // U: narrower
+        }
+        if keycode == 34 {
+            return Action.Resize(0, -96) // I: shorter
+        }
+        if keycode == 31 {
+            return Action.Resize(0, 96) // O: taller
+        }
+        if keycode == 35 {
+            return Action.Resize(96, 0) // P: wider
+        }
+    }
+    if option_shift {
+        match keycode {
+            123 => return Action.Move(-96, 0) // left
+            124 => return Action.Move(96, 0) // right
+            125 => return Action.Move(0, 96) // down
+            126 => return Action.Move(0, -96) // up
+            _ => {}
+        }
+    }
+    Action.None
+}
+
+pub fn clamp_size(width: f64, height: f64) -> (f64, f64) {
+    let w = if width < 1.0 { 1.0 } else { width }
+    let h = if height < 1.0 { 1.0 } else { height }
+    (w, h)
+}
+
+pub fn moved_position(x: f64, y: f64, dx: i32, dy: i32) -> (f64, f64) {
+    (x + dx.to_f64(), y + dy.to_f64())
+}
+
+test "maps number-row keys to desktops" {
+    assert map_event(18 | (MOD_OPTION << 16)) == Action.Switch(1)
+    assert map_event(25 | (MOD_OPTION << 16)) == Action.Switch(9)
+    assert map_event(18 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.MoveToDesktop(1)
+    assert map_event(92 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.MoveToDesktop(9)
+}
+
+test "maps keypad keys to desktops" {
+    assert map_event(83 | (MOD_OPTION << 16)) == Action.Switch(1)
+    assert map_event(92 | (MOD_OPTION << 16)) == Action.Switch(9)
+    assert map_event(87 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.MoveToDesktop(5)
+}
+
+test "maps resize and move shortcuts" {
+    assert map_event(32 | (MOD_OPTION << 16)) == Action.Resize(-96, 0)
+    assert map_event(34 | (MOD_OPTION << 16)) == Action.Resize(0, -96)
+    assert map_event(31 | (MOD_OPTION << 16)) == Action.Resize(0, 96)
+    assert map_event(35 | (MOD_OPTION << 16)) == Action.Resize(96, 0)
+    assert map_event(123 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.Move(-96, 0)
+    assert map_event(124 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.Move(96, 0)
+    assert map_event(125 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.Move(0, 96)
+    assert map_event(126 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.Move(0, -96)
+}
+
+test "ignores unknown combinations" {
+    assert map_event(0) == Action.None
+    assert map_event(32 | ((MOD_OPTION | MOD_SHIFT) << 16)) == Action.None
+    assert map_event(18 | ((MOD_OPTION | MOD_COMMAND) << 16)) == Action.None
+    assert map_event(0 | (MOD_OPTION << 16)) == Action.None
+}
+
+test "clamps window sizes to at least one point" {
+    let (w, h) = clamp_size(-10.0, 0.5)
+    assert w == 1.0
+    assert h == 1.0
+    let (w2, h2) = clamp_size(640.0, 480.0)
+    assert w2 == 640.0
+    assert h2 == 480.0
+}
+
+test "moves positions by the 96 point step" {
+    let (x, y) = moved_position(100.0, 200.0, -96, 96)
+    assert x == 4.0
+    assert y == 296.0
+}

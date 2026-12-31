@@ -1,0 +1,5 @@
+/dist/
+/build/
+/ads
+*.dSYM/
+.DS_Store

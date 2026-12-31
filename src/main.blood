@@ -1,0 +1,472 @@
+namespace ads;
+
+const ADS_OK: i32 = 0
+const ADS_ALREADY: i32 = 1
+const ADS_ERR_NOT_TRUSTED: i32 = 10
+const ADS_ERR_NO_WINDOW: i32 = 11
+const ADS_ERR_FULLSCREEN: i32 = 12
+const ADS_ERR_OUT_OF_RANGE: i32 = 13
+const ADS_ERR_MULTI_DISPLAY: i32 = 14
+const ADS_ERR_SHORTCUT_DISABLED: i32 = 15
+const ADS_ERR_UNSUPPORTED: i32 = 16
+const ADS_ERR_TIMEOUT: i32 = 17
+const ADS_ERR_NOT_SETTABLE: i32 = 19
+const ADS_ERR_WINDOW_NOT_MOVED: i32 = 20
+
+const SWITCH_TIMEOUT_MS: i32 = 3000
+const MOVE_TIMEOUT_MS: i32 = 3000
+
+const USAGE: str = "Augmented Desktop Switcher\n\nUsage : ads [commande]\n\nCommandes :\n  run              démarre l’agent et l’icône de la barre des menus (défaut)\n  doctor           vérifie les permissions, les raccourcis et les API disponibles\n  configure        active automatiquement les raccourcis Mission Control requis\n  list             affiche le bureau courant et le nombre de bureaux\n  switch N         bascule vers le bureau N (1–9)\n  move-window N    déplace la fenêtre active vers le bureau N (1–9)\n  resize DW DH     redimensionne la fenêtre active de DW×DH points\n  move DX DY       déplace la fenêtre active de DX×DY points\n  help             affiche cette aide\n\nRaccourcis (touches physiques, AZERTY ou QWERTY) :\n  ⌥ + rangée 1–9 / pavé numérique       changer de bureau\n  ⌥⇧ + rangée 1–9 / pavé numérique      déplacer la fenêtre vers ce bureau\n  ⌥U / ⌥I / ⌥O / ⌥P                     largeur −96 / hauteur −96 / hauteur +96 / largeur +96 px\n  ⌥⇧ + flèches                          déplacer la fenêtre de 96 px\n"
+
+fn say(text: str) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+}
+
+fn warn(text: str) -> () needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+}
+
+fn yes_no(value: bool) -> str {
+    if value {
+        "oui"
+    } else {
+        "non"
+    }
+}
+
+fn desktop_state_label(state: i32) -> str {
+    if state == 1 {
+        "activé"
+    } else if state == 2 {
+        "désactivé"
+    } else {
+        "indisponible"
+    }
+}
+
+fn tap_state_label(state: i32) -> str {
+    if state == 1 {
+        "actif"
+    } else if state == 0 {
+        "en attente de l’autorisation complète"
+    } else {
+        "échec de création"
+    }
+}
+
+fn scope_label(scope: i32) -> str {
+    if scope == 2 {
+        "complète"
+    } else if scope == 1 {
+        "partielle (insuffisante)"
+    } else {
+        "manquante"
+    }
+}
+
+fn permission_error() -> str {
+    "Autorisation complète requise : ouvre le menu de l’app → « Comment autoriser l’app… ». Sur macOS 27.3+ : Confidentialité et sécurité → Système et protection des apps → + → Augmented Desktop Switcher → « Override System Protections »."
+}
+
+fn permission_instruction(modern: bool) -> str {
+    if modern {
+        "→ Autorisation complète requise : Réglages Système → Confidentialité et sécurité → Système et protection des apps → + → Augmented Desktop Switcher (souvent dans « Demandées récemment ») → « Override System Protections » (pas « Choose Apps »), puis coche les 5 avertissements et autorise."
+    } else {
+        "→ Autorise l’application dans Réglages Système → Confidentialité et sécurité → Accessibilité."
+    }
+}
+
+fn switch_error(code: i32, number: i32) -> str {
+    match code {
+        ADS_ERR_NOT_TRUSTED => permission_error()
+        ADS_ERR_OUT_OF_RANGE => "Bureau $number inexistant."
+        ADS_ERR_MULTI_DISPLAY => "Plusieurs écrans détectés : la v1 gère uniquement un seul écran."
+        ADS_ERR_SHORTCUT_DISABLED => "Raccourcis Mission Control désactivés : active « Passer au bureau 1…9 » (⌃1…9) ou « Bureau à gauche/à droite » (⌃←/⌃→) dans Réglages clavier → Raccourcis clavier → Mission Control."
+        ADS_ERR_UNSUPPORTED => "Lecture des bureaux macOS indisponible sur cette version."
+        ADS_ERR_TIMEOUT => "Le changement de bureau n’a pas abouti dans le délai imparti."
+        _ => "Échec du changement de bureau (code $code)."
+    }
+}
+
+fn move_error(code: i32, number: i32) -> str {
+    match code {
+        ADS_ERR_NOT_TRUSTED => permission_error()
+        ADS_ERR_OUT_OF_RANGE => "Bureau $number inexistant."
+        ADS_ERR_MULTI_DISPLAY => "Plusieurs écrans détectés : la v1 gère uniquement un seul écran."
+        ADS_ERR_NO_WINDOW => "Aucune fenêtre active à déplacer."
+        ADS_ERR_FULLSCREEN => "Fenêtre en plein écran : déplacement entre bureaux ignoré."
+        ADS_ERR_SHORTCUT_DISABLED => "Pour déplacer une fenêtre, active « Passer au bureau 1…9 » (⌃1…9) dans Réglages clavier → Raccourcis clavier → Mission Control."
+        ADS_ERR_UNSUPPORTED => "Le contournement Dock n’est pas disponible sur cette version de macOS."
+        ADS_ERR_TIMEOUT => "Le bureau n’a pas changé dans le délai imparti."
+        ADS_ERR_WINDOW_NOT_MOVED => "Le bureau a changé mais la fenêtre n’a pas suivi."
+        _ => "Échec du déplacement de la fenêtre (code $code)."
+    }
+}
+
+fn configure_shortcuts(verbose: bool) -> i32 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } {
+    let result = Platform.ads_configure_shortcuts()
+    if verbose {
+        if result < 0 {
+            say("Impossible de configurer les raccourcis Mission Control : API indisponible sur cette version de macOS.\n")?
+        } else {
+            let direct_ok = Platform.ads_desktop_shortcut_state(1) == 1
+            let arrows_ok = Platform.ads_arrows_state() == 1
+            if direct_ok && arrows_ok {
+                say("Raccourcis Mission Control prêts : ⌃1…9 et ⌃←/⌃→ activés.\n")?
+            } else {
+                say("Raccourcis Mission Control partiellement configurés (⌃1…9 : ${yes_no(direct_ok)}, ⌃←/⌃→ : ${yes_no(arrows_ok)}).\n")?
+            }
+        }
+    }
+    result
+}
+
+fn perform_switch(number: i32, verbose: bool) -> i32 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } {
+    let _ = Platform.ads_configure_shortcuts()
+    let code = Platform.ads_switch_to_desktop(number, SWITCH_TIMEOUT_MS)
+    if code == ADS_OK {
+        if verbose {
+            say("Bureau $number activé.\n")?
+        }
+        return code
+    }
+    if code == ADS_ALREADY {
+        if verbose {
+            say("Le bureau $number est déjà actif.\n")?
+        }
+        return code
+    }
+    warn(switch_error(code, number))
+    code
+}
+
+fn perform_move_desktop(number: i32, verbose: bool) -> i32 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } {
+    let _ = Platform.ads_configure_shortcuts()
+    let code = Platform.ads_move_window_to_desktop(number, MOVE_TIMEOUT_MS)
+    if code == ADS_OK {
+        if verbose {
+            say("Fenêtre déplacée vers le bureau $number.\n")?
+        }
+        return code
+    }
+    if code == ADS_ALREADY {
+        if verbose {
+            say("La fenêtre est déjà sur le bureau $number.\n")?
+        }
+        return code
+    }
+    warn(move_error(code, number))
+    code
+}
+
+fn perform_resize(dw: i32, dh: i32, verbose: bool) -> i32 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } {
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let w: f64 = 0.0
+    let h: f64 = 0.0
+    let flags: u64 = 0
+    let info = Platform.ads_window_info(mut x, mut y, mut w, mut h, mut flags)
+    if info == ADS_ERR_NOT_TRUSTED {
+        warn(switch_error(ADS_ERR_NOT_TRUSTED, 0))
+        return ADS_ERR_NOT_TRUSTED
+    }
+    if info != ADS_OK {
+        if verbose {
+            say("Aucune fenêtre active redimensionnable.\n")?
+        }
+        return info
+    }
+    if (flags & WIN_FULLSCREEN) != 0 {
+        if verbose {
+            say("Fenêtre en plein écran ignorée.\n")?
+        }
+        return ADS_ERR_FULLSCREEN
+    }
+    if (flags & WIN_CAN_RESIZE) == 0 {
+        if verbose {
+            say("Cette fenêtre ne se laisse pas redimensionner.\n")?
+        }
+        return ADS_ERR_NOT_SETTABLE
+    }
+    let (nw, nh) = clamp_size(w + dw.to_f64(), h + dh.to_f64())
+    if nw == w && nh == h {
+        return ADS_OK
+    }
+    let code = Platform.ads_window_resize(nw, nh)
+    if code == ADS_OK {
+        if verbose {
+            say("Fenêtre redimensionnée : ${round(nw)}×${round(nh)} px.\n")?
+        }
+        return code
+    }
+    if verbose {
+        say("Le redimensionnement a été refusé par l’application (code $code).\n")?
+    }
+    code
+}
+
+fn perform_move_window(dx: i32, dy: i32, verbose: bool) -> i32 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } {
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let w: f64 = 0.0
+    let h: f64 = 0.0
+    let flags: u64 = 0
+    let info = Platform.ads_window_info(mut x, mut y, mut w, mut h, mut flags)
+    if info == ADS_ERR_NOT_TRUSTED {
+        warn(switch_error(ADS_ERR_NOT_TRUSTED, 0))
+        return ADS_ERR_NOT_TRUSTED
+    }
+    if info != ADS_OK {
+        if verbose {
+            say("Aucune fenêtre active à déplacer.\n")?
+        }
+        return info
+    }
+    if (flags & WIN_FULLSCREEN) != 0 {
+        if verbose {
+            say("Fenêtre en plein écran ignorée.\n")?
+        }
+        return ADS_ERR_FULLSCREEN
+    }
+    if (flags & WIN_CAN_MOVE) == 0 {
+        if verbose {
+            say("Cette fenêtre ne se laisse pas déplacer.\n")?
+        }
+        return ADS_ERR_NOT_SETTABLE
+    }
+    let (nx, ny) = moved_position(x, y, dx, dy)
+    let code = Platform.ads_window_move(nx, ny)
+    if code == ADS_OK {
+        if verbose {
+            say("Fenêtre déplacée en ${round(nx)}, ${round(ny)}.\n")?
+        }
+        return code
+    }
+    if verbose {
+        say("Le déplacement a été refusé par l’application (code $code).\n")?
+    }
+    code
+}
+
+fn round(value: f64) -> i64 {
+    if value >= 0.0 {
+        (value + 0.5).to_i64()
+    } else {
+        (value - 0.5).to_i64()
+    }
+}
+
+fn dispatch(action: Action, verbose: bool) -> i32 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } {
+    match action {
+        .None => 0
+        .Switch(number) => perform_switch(number, verbose)?
+        .MoveToDesktop(number) => perform_move_desktop(number, verbose)?
+        .Resize(dw, dh) => perform_resize(dw, dh, verbose)?
+        .Move(dx, dy) => perform_move_window(dx, dy, verbose)?
+    }
+}
+
+fn run_doctor() -> u8 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } {
+    say("Augmented Desktop Switcher — diagnostic\n\n")?
+    let scope = Platform.ads_ax_scope()
+    let ax = scope == 2
+    let post = Platform.ads_post_access() == 1
+    let os_major = Platform.ads_os_major()
+    let os_minor = Platform.ads_os_minor()
+    let modern = os_major > 27 || (os_major == 27 && os_minor >= 3)
+    let symbols = Platform.ads_symbols_state()
+    let sky_ok = (symbols & 1) != 0
+    let hotkeys_ok = (symbols & 2) != 0
+    let dock_ok = (symbols & 4) != 0
+    let spaces_windows_ok = (symbols & 8) != 0
+    let ax_window_id_ok = (symbols & 16) != 0
+    let displays = Platform.ads_display_count()
+    let desktops = Platform.ads_desktop_count()
+    let current = Platform.ads_current_desktop()
+
+    let tap = if ax && post { Platform.ads_tap_ensure() } else { 0 }
+    say("Contrôle des apps            : ${scope_label(scope)}\n")?
+    say("Envoi d’événements clavier   : ${yes_no(post)}\n")?
+    say("Interception des raccourcis  : ${tap_state_label(tap)}\n")?
+    say("Lecture des bureaux (SkyLight) : ${yes_no(sky_ok)}\n")?
+    say("Raccourcis Mission Control   : ${yes_no(hotkeys_ok)}\n")?
+    say("Écrans actifs                : $displays\n")?
+    if desktops < 1 {
+        say("Bureaux                      : illisible\n")?
+    } else if current == 0 {
+        say("Bureaux                      : plein écran ou espace spécial (pas un bureau)\n")?
+    } else {
+        say("Bureaux                      : $desktops (courant : $current)\n")?
+    }
+    say("\n")?
+
+    if hotkeys_ok && desktops > 0 {
+        let n = 1
+        while n <= desktops && n <= 9 {
+            let state = Platform.ads_desktop_shortcut_state(n)
+            say("  Passer au bureau $n (⌃$n) : ${desktop_state_label(state)}\n")?
+            n += 1
+        }
+        let arrows = Platform.ads_arrows_state()
+        say("  Bureaux à gauche/à droite (⌃←/⌃→) : ${desktop_state_label(arrows)}\n")?
+    } else {
+        say("  Raccourcis Mission Control : symboles indisponibles\n")?
+    }
+    let move_symbols = dock_ok && spaces_windows_ok && ax_window_id_ok && hotkeys_ok
+    say("\nDéplacement d’une fenêtre vers un autre bureau (expérimental) : ${yes_no(move_symbols)}\n")?
+    if move_symbols {
+        say("  Méthode : CoreDockSendDragWindowMessage + raccourci ⌃N, avec vérification et nettoyage.\n")?
+    }
+
+    let exit_code: u8 = 0
+    if !ax || !post {
+        if scope == 1 {
+            say("\n⚠ Autorisation partielle détectée (« Choose Apps ») : elle ne suffit pas pour envoyer les raccourcis clavier ni contrôler toutes les apps.\n")?
+        }
+        say("\n${permission_instruction(modern)}\n")?
+        exit_code = 1
+    } else if !sky_ok || desktops < 1 {
+        say("\n→ Lecture des bureaux indisponible : le changement de bureau ne peut pas fonctionner.\n")?
+        exit_code = 1
+    } else if tap != 1 {
+        say("\n→ L’interception globale des raccourcis n’a pas pu être créée.\n")?
+        exit_code = 1
+    }
+    if displays != 1 {
+        say("\n⚠ Plusieurs écrans détectés : la v1 ne gère que les configurations à un seul écran.\n")?
+    }
+    if hotkeys_ok && desktops > 0 {
+        let direct_one = Platform.ads_desktop_shortcut_state(1) == 1
+        let arrows = Platform.ads_arrows_state() == 1
+        if !direct_one && arrows {
+            say("ℹ ⌃1…9 n’est pas activé : la bascule utilise ⌃←/⌃→ (plus lent). Pour le saut direct et le déplacement de fenêtres, active ⌃1…9 dans Réglages clavier → Raccourcis clavier → Mission Control.\n")?
+        } else if !direct_one && !arrows {
+            say("⚠ Active ⌃1…9 ou ⌃←/⌃→ dans Réglages clavier → Raccourcis clavier → Mission Control.\n")?
+        }
+    }
+    exit_code
+}
+
+fn run_list() -> u8 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } {
+    let desktops = Platform.ads_desktop_count()
+    let current = Platform.ads_current_desktop()
+    let displays = Platform.ads_display_count()
+    say("Bureaux : $desktops (courant : $current), écrans : $displays\n")?
+    0
+}
+
+fn run_daemon() -> u8 needs { Platform, std.sys.Stdio } {
+    if Platform.ads_ui_init() != 1 {
+        warn("Impossible de démarrer la barre des menus.")
+        return 1
+    }
+    // Configure the Mission Control shortcuts automatically. The system
+    // permission itself cannot be granted by code, so explain it and open
+    // the right pane when full app control is missing.
+    let _ = Platform.ads_configure_shortcuts()
+    if Platform.ads_ax_scope() != 2 {
+        let _ = Platform.ads_ax_request_access()
+    }
+    while Platform.ads_should_quit() == 0 {
+        let tap = Platform.ads_tap_ensure()
+        let _ = tap
+        let event = Platform.ads_poll_event(250)
+        if event != 0 {
+            let action = map_event(event)
+            let code = dispatch(action, false) catch { std.sys.IoError { .. } => { 1 } }
+            let _ = code
+        }
+    }
+    0
+}
+
+fn cli(args: Vec<str>) -> u8 needs { Platform, std.sys.Stdio } fails { std.sys.IoError } {
+    if args.len() == 0 {
+        return run_daemon()
+    }
+    let command = args[0]
+    if command == "run" || command == "daemon" {
+        return run_daemon()
+    }
+    if command == "doctor" {
+        return run_doctor()?
+    }
+    if command == "configure" {
+        let result = configure_shortcuts(true)?
+        if result < 0 {
+            return 1
+        }
+        let direct_ok = Platform.ads_desktop_shortcut_state(1) == 1
+        let arrows_ok = Platform.ads_arrows_state() == 1
+        if direct_ok && arrows_ok {
+            return 0
+        }
+        return 1
+    }
+    if command == "list" {
+        return run_list()?
+    }
+    if command == "help" || command == "--help" || command == "-h" {
+        say(USAGE)?
+        return 0
+    }
+    if command == "resize" || command == "move" {
+        if args.len() < 3 {
+            warn("Usage : ads $command X Y (deltas en points)")
+            return 2
+        }
+        let first = (std.num.parse_i64(args[1]) ?? 0).to_i32()
+        let second = (std.num.parse_i64(args[2]) ?? 0).to_i32()
+        let code = if command == "resize" {
+            perform_resize(first, second, true)?
+        } else {
+            perform_move_window(first, second, true)?
+        }
+        if code == ADS_OK {
+            return 0
+        }
+        if code == ADS_ERR_NOT_TRUSTED {
+            return 2
+        }
+        return 1
+    }
+    if command == "switch" || command == "move-window" {
+        if args.len() < 2 {
+            warn("Usage : ads $command N (N entre 1 et 9)")
+            return 2
+        }
+        let number = std.num.parse_u64(args[1]) ?? 0
+        if number < 1 || number > 9 {
+            warn("Numéro de bureau invalide : ${args[1]} (attendu : 1 à 9).")
+            return 2
+        }
+        let n = number.to_i32()
+        let code = if command == "switch" {
+            perform_switch(n, true)?
+        } else {
+            perform_move_desktop(n, true)?
+        }
+        if code == ADS_OK || code == ADS_ALREADY {
+            return 0
+        }
+        if code == ADS_ERR_NOT_TRUSTED {
+            return 2
+        }
+        return 1
+    }
+    warn("Commande inconnue : ${args[0]}\n")
+    say(USAGE)?
+    2
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    provide { Platform } {
+        let args = std.os.args()
+        cli(args) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("Erreur d’entrée/sortie.")
+                1
+            }
+        }
+    }
+}
